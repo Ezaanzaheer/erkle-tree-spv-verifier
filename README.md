@@ -1,0 +1,50 @@
+# Merkle Tree & SPV Blockchain Verifier
+
+A zero-dependency, security-hardened Python implementation of a domain-separated SHA-256 Merkle Tree, Simplified Payment Verification (SPV) block headers, lightweight Proof-of-Work blockchain auditing, terminal tree visualization, live attack simulations, scaling benchmarks, and offline HTML audit reporting.
+
+## Key Security Properties
+
+- **Domain-Separated SHA-256 Hashing:** Prefixes raw bytes with `0x00` (leaf), `0x01` (internal node), and `0x02` (block header) to prevent leaf/internal second-preimage confusion.
+- **Strict Inclusion Proof Verification:** Enforces exact tree depth, index-bound left/right directions, odd-boundary duplicate verification, constant-time comparisons (`hmac.compare_digest`), and SPV `leaf_count == header.tx_count` binding (mitigating **CVE-2012-2459**).
+- **Fail-Closed Chain Auditing:** Validates genesis anchor, block hash links, monotonic timestamps, policy consistency (`chain_id`, `version`, `algo`, `difficulty`), and PoW targets on load.
+- **Hardened Atomic Persistence & Reports:** Anchors all JSON/CSV/HTML operations inside `data/`, blocks path traversal (`..`), symlinks, Windows reserved device names, alternate data streams, duplicate JSON keys, `NaN`/`Infinity`, oversized files (`5 MB`), and deep JSON nesting (`> 20`), using `fsync` + `os.replace` and strict HTML escaping.
+
+Full wire-format and threat-model details are documented in [`docs/PROTOCOL.md`](docs/PROTOCOL.md) and [`SECURITY.md`](SECURITY.md).
+
+## Quick Start
+
+*(On Windows with the Python launcher, replace `python` with `py`.)*
+
+~~~bash
+py main.py demo
+py main.py verify --chain demo_chain.json --proof demo_proof.json --block-index 0
+py main.py visualize --chain demo_chain.json --block-index 0
+py main.py tamper-demo
+py main.py security-demos
+py main.py benchmark
+py main.py report
+py -m unittest discover -s tests -v
+~~~
+
+## Sample Benchmark Results
+
+| Leaves | Tree Depth | Proof Bytes | Full Leaves Bytes | Bandwidth Saved |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 4 | 639 | 1,073 | 40.45% |
+| 64 | 6 | 846 | 4,289 | 80.28% |
+| 256 | 8 | 1,054 | 17,153 | 93.86% |
+| 1,024 | 10 | 1,261 | 68,609 | 98.16% |
+| 4,096 | 12 | 1,468 | 274,433 | 99.47% |
+
+## Benchmark Formula & Methodology
+- **Bandwidth savings:** `Saved(%) = 100 * (1 - proof_bytes / all_leaves_bytes)`
+- Note: single-pass CLI benchmarks can show run-to-run jitter; for formal comparisons use warm-up + repeated medians with OS/Python metadata.
+
+## Known Limitations & Scope
+- **No digital signatures / non-repudiation:** `sender` is currently an unauthenticated string (HMAC-SHA256 is intentionally excluded as a substitute). Planned upgrade: Ed25519 over canonical `0x00` transaction bytes.
+- **Chain rewrite economics:** PoW raises rebuild cost with difficulty (`difficulty=2` vs `3+`) and triggers a `prev_hash` cascade across downstream blocks.
+- **Single-node verifier:** No P2P networking, consensus, or fork/reorg resolution.
+
+## Cross-Platform Commands
+- **Windows (PowerShell):** `py main.py` and `py -m unittest discover -s tests -v` (artifacts under `data\...`)
+- **Linux / VM:** `python3 main.py` and `python3 -m unittest discover -s tests -v` (artifacts under `data/...`)
