@@ -20,7 +20,12 @@ from src.exceptions import MerkleError, ValidationError
 from src.menu import run_interactive_menu
 from src.merkle_tree import MerkleTree
 from src.reporting import export_html_report, generate_html_report
-from src.security_demos import run_all_security_demos
+from src.security_demos import (
+    DEMO_TIMESTAMP,
+    run_all_security_demos,
+    run_extended_security_checks,
+    run_full_rebuild_demo,
+)
 from src.storage import (
     DEFAULT_DATA_DIR,
     load_blockchain,
@@ -51,7 +56,7 @@ def _parse_sizes(raw: str) -> tuple[int, ...]:
 
 def _build_sample_chain(difficulty: int, tx_count: int) -> Blockchain:
     """Mine a fresh 2-block sample chain in memory."""
-    base_ts = int(time.time())
+    base_ts = DEMO_TIMESTAMP
     txs_b0 = [
         Transaction(
             tx_id=f"tx-{i}",
@@ -168,7 +173,7 @@ def _cmd_visualize(args: argparse.Namespace) -> int:
             raise ValidationError(
                 f"--tx-count must be between 1 and {MAX_VISUALIZE_LEAVES} for visualization."
             )
-        base_ts = int(time.time())
+        base_ts = DEMO_TIMESTAMP
         txs = [
             Transaction(f"tx-{i}", f"user-{i % 3}", f"user-{(i + 1) % 3}", (i + 1) * 10, timestamp=base_ts + i)
             for i in range(args.tx_count)
@@ -256,6 +261,39 @@ def _cmd_security_demos(_args: argparse.Namespace) -> int:
     return 0 if all_ok else 1
 
 
+def _cmd_extended_demos(_args: argparse.Namespace) -> int:
+    """Run extended negative security checks and a real full-rebuild attack demo."""
+    checks = run_extended_security_checks()
+    print(f"Extended Security Checks ({len(checks)} cases)")
+    checks_ok = True
+    for item in checks:
+        status = "PASS" if item["blocked"] else "FAIL"
+        if not item["blocked"]:
+            checks_ok = False
+        print(f"  [{status}] {item['name']}: {item['detail']}")
+
+    print()
+    rebuild = run_full_rebuild_demo(difficulty_levels=(1, 2, 3))
+    print("Full-Rebuild Attack Demo (in-memory, real Block.mine() + external anchor)")
+    print(f"  Target tx          : {rebuild['target_tx']} ({rebuild['amount_change']})")
+    print(f"  Orig Block 0 hash  : {rebuild['orig_b0_hash'][:24]}...")
+    print(f"  Rebuilt B0 hash    : {rebuild['rebuilt_b0_hash'][:24]}...")
+    print(f"  Trusted anchor tip : {rebuild['trusted_anchor_tip'][:24]}...")
+    print(f"  Rebuilt chain tip  : {rebuild['rebuilt_tip'][:24]}...")
+    print(f"  Naive PoW audit    : {'PASS (BYPASSED BY REBUILD)' if rebuild['naive_audit_passed'] else 'FAIL'}")
+    print(f"  External anchor    : {'FAIL (ANCHOR CAUGHT)' if rebuild['anchor_caught'] else 'PASS (MISSED)'}")
+    print(f"  Cascade re-mined   : {rebuild['cascade_remined']}")
+    print("  PoW rewrite cost (re-mining altered Block 0):")
+    for row in rebuild["cost_scaling"]:
+        print(
+            f"    diff={row['difficulty']} nonce={row['nonce']:>6} "
+            f"attempts={row['attempts']:>6} elapsed={row['elapsed_ms']:>7.2f}ms hash={row['block_hash']}"
+        )
+
+    rebuild_ok = rebuild["naive_audit_passed"] and rebuild["anchor_caught"] and rebuild["cascade_remined"]
+    return 0 if (checks_ok and rebuild_ok) else 1
+
+
 def _cmd_benchmark(args: argparse.Namespace) -> int:
     """Benchmark Merkle proof scaling and optionally save results as CSV."""
     sizes = _parse_sizes(args.sizes)
@@ -308,6 +346,9 @@ def _cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+DEFAULT_BENCHMARK_ITERATIONS = 50
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -343,8 +384,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_tamper.add_argument("--no-pow", action="store_true", help="Skip PoW validation.")
     p_tamper.set_defaults(func=_cmd_tamper_demo)
 
-    p_sec = sub.add_parser("security-demos", help="Run all 4 security attack demonstrations.")
+    p_sec = sub.add_parser("security-demos", help="Run core cryptographic security attack demonstrations.")
     p_sec.set_defaults(func=_cmd_security_demos)
+
+    p_ext = sub.add_parser("extended-demos", help="Run extended negative checks and full-rebuild attack demo.")
+    p_ext.set_defaults(func=_cmd_extended_demos)
 
     p_bench = sub.add_parser("benchmark", help="Measure Merkle build/proof/verify scaling.")
     p_bench.add_argument(
@@ -352,7 +396,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=",".join(str(n) for n in DEFAULT_BENCHMARK_SIZES),
         help="Comma-separated leaf counts (e.g. 16,64,256,1024,4096).",
     )
-    p_bench.add_argument("--iterations", type=int, default=50, help="Iterations per proof/verify timing.")
+    p_bench.add_argument("--iterations", type=int, default=DEFAULT_BENCHMARK_ITERATIONS, help="Iterations per proof/verify timing.")
     p_bench.add_argument("--output", default="sample_benchmark.csv", help="Output CSV filename inside data/.")
     p_bench.add_argument("--no-save", action="store_true", help="Print results without saving CSV.")
     p_bench.set_defaults(func=_cmd_benchmark)
@@ -365,7 +409,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=",".join(str(n) for n in DEFAULT_BENCHMARK_SIZES),
         help="Comma-separated leaf counts for benchmark section.",
     )
-    p_rep.add_argument("--iterations", type=int, default=30, help="Iterations per proof/verify timing.")
+    p_rep.add_argument("--iterations", type=int, default=DEFAULT_BENCHMARK_ITERATIONS, help="Iterations per proof/verify timing.")
     p_rep.set_defaults(func=_cmd_report)
 
     return parser

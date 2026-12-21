@@ -13,6 +13,7 @@ from src.blockchain import Blockchain
 from src.exceptions import PersistenceError, ValidationError
 from src.merkle_tree import MerkleTree
 from src.reporting import export_html_report, generate_html_report
+from src.security_demos import run_all_security_demos
 from src.storage import DEFAULT_DATA_DIR
 from src.transaction import Transaction
 from src.visualizer import MAX_VISUALIZE_LEAVES, render_merkle_tree
@@ -57,7 +58,8 @@ class TestProFeatures(unittest.TestCase):
 
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", doc)
         self.assertNotIn("<script>alert(1)</script>", doc)
-        self.assertIn("4 / 4", doc)
+        expected = f"{len(run_all_security_demos())} / {len(run_all_security_demos())}"
+        self.assertIn(expected, doc)
 
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

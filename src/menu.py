@@ -1,10 +1,27 @@
 from __future__ import annotations
+
+import os
 import shutil
-import os, unittest, webbrowser
+import unittest
+import webbrowser
 from collections.abc import Callable, Sequence
 from pathlib import Path
+
 from src.constants import PROTOCOL_VERSION
 from src.storage import DEFAULT_DATA_DIR
+
+MENU_ITEMS: tuple[tuple[str, str], ...] = (
+    ("1", "Mine 2-Block Demo Chain & Verify SPV Proof"),
+    ("2", "Visualize Merkle Tree & SPV Path (ASCII)"),
+    ("3", "Run Live Tampering Attack (+1 Amount)"),
+    ("4", "Run Core Cryptographic Security Demos"),
+    ("5", "Run O(log n) Scaling Benchmarks (16 -> 4,096)"),
+    ("6", "Generate & Open HTML Security Audit Report"),
+    ("7", "Run Full Automated Unit Test Suite"),
+    ("8", "Extended Security Checks & Full-Rebuild Demo"),
+    ("0", "Exit"),
+)
+
 
 def _open_in_browser(file_path: Path) -> None:
     try:
@@ -14,6 +31,7 @@ def _open_in_browser(file_path: Path) -> None:
             webbrowser.open(file_path.resolve().as_uri())
     except OSError:
         print(f"Open manually in browser: {file_path}")
+
 
 def _run_unit_tests() -> int:
     suite = unittest.defaultTestLoader.discover("tests")
@@ -27,51 +45,25 @@ def _format_banner(version: str) -> str:
     line = "=" * width
     dash = "-" * width
     title = f"MERKLE TREE & SPV VERIFIER (v{version})".center(width)
-    items = [
-        "[1] Mine 2-Block Demo Chain & Verify SPV Proof",
-        "[2] Visualize Merkle Tree & SPV Path (ASCII)",
-        "[3] Run Live Tampering Attack (+1 Amount)",
-        "[4] Run 4 Cryptographic Security Attack Demos",
-        "[5] Run O(log n) Scaling Benchmarks (16 -> 4,096)",
-        "[6] Generate & Open HTML Security Audit Report",
-        "[7] Run Full Automated Unit Test Suite",
-        "[8] Extended Security Checks & Full-Rebuild Demo",
-        "[0] Exit",
-    ]
+    items = [f"[{key}] {label}" for key, label in MENU_ITEMS]
     return "\n" + line + "\n" + title + "\n" + line + "\n  " + "\n  ".join(items) + "\n" + dash
 
-def run_interactive_menu(dispatch: Callable[[Sequence[str]], int], *, input_fn: Callable[[str], str] = input, open_browser: bool = True) -> int:
+
+def run_interactive_menu(
+    dispatch: Callable[[Sequence[str]], int],
+    *,
+    input_fn: Callable[[str], str] = input,
+    open_browser: bool = True,
+) -> int:
     demo_chain = DEFAULT_DATA_DIR / "demo_chain.json"
-    banner = (
-        "\
-" + "=" * 70 + f"\
-   MERKLE TREE & SPV BLOCKCHAIN VERIFIER  (Protocol v{PROTOCOL_VERSION})\
-" + "=" * 70
-        + "\
-  [1] Mine 2-Block Demo Chain & Verify SPV Proof"
-        + "\
-  [2] Visualize Merkle Tree & SPV Path (ASCII)"
-        + "\
-  [3] Run Live Tampering Attack (+1 Amount)"
-        + "\
-  [4] Run 4 Cryptographic Security Attack Demos"
-        + "\
-  [5] Run O(log n) Scaling Benchmarks (16 -> 4,096 leaves)"
-        + "\
-  [6] Generate & Open HTML Security Audit Report"
-        + "\
-  [7] Run Full Automated Unit Test Suite"
-        + "\
-  [0] Exit\
-" + "-" * 70
-    )
+    max_option = max(int(key) for key, _ in MENU_ITEMS)
+
     while True:
         print(_format_banner(PROTOCOL_VERSION))
         try:
-            choice = input_fn("Select option [0-8]: ").strip()
+            choice = input_fn(f"Select option [0-{max_option}]: ").strip()
         except (EOFError, KeyboardInterrupt):
-            print("\
-Exiting.")
+            print("\nExiting.")
             return 0
         print()
         if choice == "0":
@@ -97,5 +89,7 @@ Exiting.")
                 _open_in_browser(DEFAULT_DATA_DIR / "audit_report.html")
         elif choice == "7":
             _run_unit_tests()
+        elif choice == "8":
+            dispatch(["extended-demos"])
         else:
-            print(f"Invalid option: {choice!r}. Enter a number from 0 to 7.")
+            print(f"Invalid option: {choice!r}. Enter a number from 0 to {max_option}.")
