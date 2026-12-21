@@ -290,7 +290,7 @@ def _cmd_extended_demos(_args: argparse.Namespace) -> int:
     for row in rebuild["cost_scaling"]:
         print(
             f"    diff={row['difficulty']} nonce={row['nonce']:>6} attempts={row['attempts']:>6} "
-            f"median={row['median_ms']:>6.2f}ms (?{row['stdev_ms']:.2f}ms) hash={row['block_hash']}"
+            f"median={row['median_ms']:>6.2f}ms (+/-{row['stdev_ms']:.2f}ms) hash={row['block_hash']}"
         )
     print("  Note               : exit 0 means expected attack reproduction and anchor detection.")
 
