@@ -73,7 +73,7 @@ class TestAuditFixes(unittest.TestCase):
         self.assertNotEqual(h1.compute_hash(), h2.compute_hash())
 
     def test_menu_option_8_and_dynamic_range(self) -> None:
-        inputs = iter(["8", "9", "10", "99", "0"])
+        inputs = iter(["8", "9", "99", "0"])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = run_interactive_menu(
@@ -86,7 +86,7 @@ class TestAuditFixes(unittest.TestCase):
         self.assertNotIn("Invalid option: '8'", out)
         self.assertIn("ANCHOR CAUGHT", out)
         self.assertIn("PDF generated:", out)
-        self.assertIn("Invalid selection. Enter a number from 0 to 10.", out)
+        self.assertIn("Invalid selection. Enter a number from 0 to 9.", out)
     def test_storage_rejects_malformed_and_unknown_version(self) -> None:
         tx = Transaction("tx-0", "alice", "bob", 10, timestamp=DEMO_TIMESTAMP)
         proof = MerkleTree([tx]).get_proof(0)

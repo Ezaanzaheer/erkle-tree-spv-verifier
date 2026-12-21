@@ -18,8 +18,7 @@ MENU_ITEMS: tuple[tuple[str, str], ...] = (
     ("6", "Generate & Open HTML Security Audit Report"),
     ("7", "Run Full Automated Unit Test Suite"),
     ("8", "Extended Security Checks & Full-Rebuild Demo"),
-    ("9", "Launch Live Web Console (Entry + Tamper + Proof)"),
-    ("10", "Generate PDF Audit Report (data/audit_report.pdf)"),
+    ("9", "Generate PDF Audit Report (data/audit_report.pdf)"),
     ("0", "Exit"),
 )
 
@@ -27,12 +26,11 @@ _DISPATCH_ARGS: dict[str, tuple[str, ...]] = {
     "1": ("demo",),
     "2": ("visualize",),
     "3": ("tamper-demo",),
-    "4": ("demos",),
+    "4": ("security-demos",),
     "5": ("benchmark", "--csv", "sample_benchmark.csv"),
     "6": ("report", "--open"),
     "7": ("test",),
     "8": ("extended-demos",),
-    "9": ("web",),
 }
 
 
@@ -45,7 +43,7 @@ def render_menu() -> str:
         "=" * width,
     ]
     for key, label in MENU_ITEMS:
-        lines.append(f"  [{key:>2}] {label}")
+        lines.append(f"  [{key}] {label}")
     lines.append("-" * width)
     return "\n".join(lines)
 
@@ -61,7 +59,7 @@ def _export_menu_pdf() -> int:
         txs,
         report_title="Merkle Tree & SPV Audit Report",
         auditor="Ezaan Zaheer",
-        notes="Generated from CLI menu [10]",
+        notes="Generated from CLI menu [9]",
     )
     out = export_audit_pdf(pdf_bytes, "audit_report.pdf")
     print(f"PDF generated: {out} ({len(pdf_bytes)} bytes)")
@@ -73,14 +71,15 @@ def run_interactive_menu(
     input_fn: Callable[[str], str] = input,
     open_browser: bool = True,
 ) -> int:
+    _ = open_browser
     while True:
         print()
         print(render_menu())
-        choice = input_fn("Select option [0-10]: ").strip()
+        choice = input_fn("Select option [0-9]: ").strip()
         if choice == "0":
             print("Goodbye.")
             return 0
-        if choice == "10":
+        if choice == "9":
             try:
                 _export_menu_pdf()
             except Exception as exc:
@@ -88,11 +87,11 @@ def run_interactive_menu(
             continue
         args = _DISPATCH_ARGS.get(choice)
         if args is None:
-            print("Invalid selection. Enter a number from 0 to 10.")
+            print("Invalid selection. Enter a number from 0 to 9.")
             continue
-        cmd_args = list(args)
-        if choice == "9" and not open_browser:
-            cmd_args.append("--no-browser")
-        rc = dispatcher(cmd_args)
+        try:
+            rc = dispatcher(list(args))
+        except SystemExit as exc:
+            rc = int(exc.code) if isinstance(exc.code, int) else 1
         if rc != 0:
             print(f"[WARN] Command exited with code {rc}.")
