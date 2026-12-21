@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import unittest
 
 from src.constants import PROTOCOL_VERSION
 from src.pdf_export import export_audit_pdf, generate_audit_pdf_bytes
@@ -15,7 +16,7 @@ MENU_ITEMS: tuple[tuple[str, str], ...] = (
     ("3", "Run Live Tampering Attack (+1 Amount)"),
     ("4", "Run Core Cryptographic Security Demos"),
     ("5", "Run O(log n) Scaling Benchmarks (16 -> 4,096)"),
-    ("6", "Generate & Open HTML Security Audit Report"),
+    ("6", "Generate HTML Security Audit Report"),
     ("7", "Run Full Automated Unit Test Suite"),
     ("8", "Extended Security Checks & Full-Rebuild Demo"),
     ("9", "Generate PDF Audit Report (data/audit_report.pdf)"),
@@ -27,9 +28,8 @@ _DISPATCH_ARGS: dict[str, tuple[str, ...]] = {
     "2": ("visualize",),
     "3": ("tamper-demo",),
     "4": ("security-demos",),
-    "5": ("benchmark", "--csv", "sample_benchmark.csv"),
-    "6": ("report", "--open"),
-    "7": ("test",),
+    "5": ("benchmark", "--output", "sample_benchmark.csv"),
+    "6": ("report", "--output", "audit_report.html"),
     "8": ("extended-demos",),
 }
 
@@ -48,6 +48,12 @@ def render_menu() -> str:
     return "\n".join(lines)
 
 
+def _run_unit_tests() -> int:
+    suite = unittest.defaultTestLoader.discover("tests")
+    result = unittest.TextTestRunner(verbosity=1).run(suite)
+    return 0 if result.wasSuccessful() else 1
+
+
 def _export_menu_pdf() -> int:
     txs = [
         Transaction("tx-0", "alice", "bob", 100, DEMO_TIMESTAMP),
@@ -61,6 +67,8 @@ def _export_menu_pdf() -> int:
         auditor="Ezaan Zaheer",
         notes="Generated from CLI menu [9]",
     )
+    if not pdf_bytes.startswith(b"%PDF-"):
+        raise ValueError("Generated audit report is missing %PDF- header.")
     out = export_audit_pdf(pdf_bytes, "audit_report.pdf")
     print(f"PDF generated: {out} ({len(pdf_bytes)} bytes)")
     return 0
@@ -79,6 +87,11 @@ def run_interactive_menu(
         if choice == "0":
             print("Goodbye.")
             return 0
+        if choice == "7":
+            rc = _run_unit_tests()
+            if rc != 0:
+                print(f"[WARN] Unit tests exited with code {rc}.")
+            continue
         if choice == "9":
             try:
                 _export_menu_pdf()
