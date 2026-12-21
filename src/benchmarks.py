@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import statistics
 import tempfile
 import time
 from collections.abc import Sequence
@@ -85,23 +86,31 @@ def run_benchmarks(
     for n in validated_counts:
         leaves = [hash_leaf(f"bench-tx-{idx}".encode("utf-8"), algo=algo) for idx in range(n)]
 
-        t0 = time.perf_counter()
-        tree = MerkleTree.from_leaf_hashes(leaves, algo=algo)
-        build_ms = (time.perf_counter() - t0) * 1_000.0
-
         target_index = n // 2
+        tree = MerkleTree.from_leaf_hashes(leaves, algo=algo)
         proof = tree.get_proof(target_index)
+        if not verify_proof(proof, tree.root, leaf_hash=leaves[target_index]):
+            raise RuntimeError(f"Benchmark verification failed unexpectedly for n={n}.")
 
-        t1 = time.perf_counter()
-        for _ in range(iterations):
-            proof = tree.get_proof(target_index)
-        proof_gen_us = ((time.perf_counter() - t1) / iterations) * 1_000_000.0
-
-        t2 = time.perf_counter()
-        for _ in range(iterations):
-            if not verify_proof(proof, tree.root, leaf_hash=leaves[target_index]):
-                raise RuntimeError(f"Benchmark verification failed unexpectedly for n={n}.")
-        verify_us = ((time.perf_counter() - t2) / iterations) * 1_000_000.0
+        build_samples: list[float] = []
+        proof_samples: list[float] = []
+        verify_samples: list[float] = []
+        for _ in range(5):
+            t0 = time.perf_counter()
+            tree = MerkleTree.from_leaf_hashes(leaves, algo=algo)
+            build_samples.append((time.perf_counter() - t0) * 1_000.0)
+            t1 = time.perf_counter()
+            for _ in range(iterations):
+                proof = tree.get_proof(target_index)
+            proof_samples.append(((time.perf_counter() - t1) / iterations) * 1_000_000.0)
+            t2 = time.perf_counter()
+            for _ in range(iterations):
+                if not verify_proof(proof, tree.root, leaf_hash=leaves[target_index]):
+                    raise RuntimeError(f"Benchmark verification failed unexpectedly for n={n}.")
+            verify_samples.append(((time.perf_counter() - t2) / iterations) * 1_000_000.0)
+        build_ms = statistics.median(build_samples)
+        proof_gen_us = statistics.median(proof_samples)
+        verify_us = statistics.median(verify_samples)
 
         proof_bytes = len(canonical_json_bytes(proof.to_dict()))
         full_leaves_bytes = len(canonical_json_bytes(leaves))
