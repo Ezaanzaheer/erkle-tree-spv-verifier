@@ -1,7 +1,7 @@
 ﻿from __future__ import annotations
 
-import dataclasses
 import hashlib
+import inspect
 import json
 from pathlib import Path
 from typing import Any
@@ -14,38 +14,24 @@ def _canonical_bytes(payload: dict[str, Any]) -> bytes:
     return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
-def _step_to_dict(step: Any) -> dict[str, Any]:
-    if isinstance(step, dict):
-        return dict(step)
-    if dataclasses.is_dataclass(step):
-        return dataclasses.asdict(step)
-    raise ValueError("Unsupported proof step type")
-
-
-def _step_from_dict(item: dict[str, Any]) -> ProofStep:
-    fields = {f.name for f in dataclasses.fields(ProofStep)}
-    filtered = {k: v for k, v in item.items() if k in fields}
-    return ProofStep(**filtered)
-
-
 def build_bundle(txs: list[Transaction], tx_id: str, block_height: int = 0) -> dict[str, Any]:
     tree = MerkleTree(txs)
     proof: MerkleProof = tree.get_proof_by_tx_id(tx_id)
-    proof_dict = dataclasses.asdict(proof) if dataclasses.is_dataclass(proof) else {}
-
-    leaf_hash = proof_dict.get("leaf_hash") or getattr(proof, "leaf_hash")
-    root = proof_dict.get("root") or proof_dict.get("merkle_root") or getattr(proof, "root", None)
-    raw_steps = proof_dict.get("steps") or proof_dict.get("proof") or getattr(proof, "steps", ())
 
     body = {
         "schema": "spv-audit-bundle/v1",
-        "algo": "SHA-256",
+        "algo": proof.algo,
+        "proof_version": proof.version,
         "block_height": block_height,
-        "merkle_root": root,
+        "leaf_index": proof.leaf_index,
+        "leaf_count": proof.leaf_count,
+        "merkle_root": proof.root,
         "tx_id": tx_id,
-        "leaf_hash": leaf_hash,
-        "proof_meta": {k: v for k, v in proof_dict.items() if k not in ("steps", "proof", "root", "merkle_root", "leaf_hash")},
-        "steps": [_step_to_dict(s) for s in raw_steps],
+        "leaf_hash": proof.leaf_hash,
+        "steps": [
+            {"sibling_hash": s.sibling_hash, "position": s.position}
+            for s in proof.steps
+        ],
     }
     digest = hashlib.sha256(_canonical_bytes(body)).hexdigest()
     body["bundle_sha256"] = digest
@@ -68,23 +54,29 @@ def verify_bundle(bundle: dict[str, Any]) -> tuple[bool, str]:
         return False, "bundle_digest_mismatch"
 
     try:
-        steps = [_step_from_dict(item) for item in bundle["steps"]]
-        meta = dict(bundle.get("proof_meta") or {})
-        proof_fields = {f.name for f in dataclasses.fields(MerkleProof)}
-        kwargs: dict[str, Any] = {k: v for k, v in meta.items() if k in proof_fields}
-        if "leaf_hash" in proof_fields:
-            kwargs["leaf_hash"] = bundle["leaf_hash"]
-        if "root" in proof_fields:
-            kwargs["root"] = bundle["merkle_root"]
-        if "merkle_root" in proof_fields:
-            kwargs["merkle_root"] = bundle["merkle_root"]
-        if "steps" in proof_fields:
-            kwargs["steps"] = steps
-        proof = MerkleProof(**kwargs)
+        steps = tuple(
+            ProofStep(sibling_hash=item["sibling_hash"], position=item["position"])
+            for item in bundle["steps"]
+        )
+        proof = MerkleProof(
+            leaf_index=int(bundle["leaf_index"]),
+            leaf_count=int(bundle["leaf_count"]),
+            leaf_hash=bundle["leaf_hash"],
+            root=bundle["merkle_root"],
+            steps=steps,
+            version=bundle.get("proof_version", "1.0"),
+            algo=bundle.get("algo", "SHA-256"),
+        )
     except Exception:
         return False, "malformed_proof_steps"
 
-    if not verify_proof(proof, bundle["merkle_root"]):
+    params = list(inspect.signature(verify_proof).parameters.keys())
+    if len(params) >= 2 and "root" in params[1]:
+        valid = verify_proof(proof, bundle["merkle_root"])
+    else:
+        valid = verify_proof(proof)
+
+    if not valid:
         return False, "merkle_proof_invalid"
 
     return True, "ok"
