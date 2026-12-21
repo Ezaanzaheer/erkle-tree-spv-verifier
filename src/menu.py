@@ -1,14 +1,13 @@
+"""Interactive CLI menu for Merkle Tree & SPV Verifier."""
+
 from __future__ import annotations
 
-import os
-import shutil
-import unittest
-import webbrowser
-from collections.abc import Callable, Sequence
-from pathlib import Path
+from collections.abc import Callable
 
 from src.constants import PROTOCOL_VERSION
-from src.storage import DEFAULT_DATA_DIR
+from src.pdf_export import export_audit_pdf, generate_audit_pdf_bytes
+from src.security_demos import DEMO_TIMESTAMP
+from src.transaction import Transaction
 
 MENU_ITEMS: tuple[tuple[str, str], ...] = (
     ("1", "Mine 2-Block Demo Chain & Verify SPV Proof"),
@@ -19,77 +18,81 @@ MENU_ITEMS: tuple[tuple[str, str], ...] = (
     ("6", "Generate & Open HTML Security Audit Report"),
     ("7", "Run Full Automated Unit Test Suite"),
     ("8", "Extended Security Checks & Full-Rebuild Demo"),
+    ("9", "Launch Live Web Console (Entry + Tamper + Proof)"),
+    ("10", "Generate PDF Audit Report (data/audit_report.pdf)"),
     ("0", "Exit"),
 )
 
-
-def _open_in_browser(file_path: Path) -> None:
-    try:
-        if hasattr(os, "startfile"):
-            os.startfile(str(file_path))
-        else:
-            webbrowser.open(file_path.resolve().as_uri())
-    except OSError:
-        print(f"Open manually in browser: {file_path}")
-
-
-def _run_unit_tests() -> int:
-    suite = unittest.defaultTestLoader.discover("tests")
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    return 0 if result.wasSuccessful() else 1
+_DISPATCH_ARGS: dict[str, tuple[str, ...]] = {
+    "1": ("demo",),
+    "2": ("demo", "--visualize"),
+    "3": ("tamper-demo",),
+    "4": ("demos",),
+    "5": ("benchmark", "--csv", "sample_benchmark.csv"),
+    "6": ("report", "--open"),
+    "7": ("test",),
+    "8": ("extended-demos",),
+    "9": ("web",),
+}
 
 
-def _format_banner(version: str) -> str:
-    cols = shutil.get_terminal_size((88, 24)).columns
-    width = max(54, min(74, cols - 2))
-    line = "=" * width
-    dash = "-" * width
-    title = f"MERKLE TREE & SPV VERIFIER (v{version})".center(width)
-    items = [f"[{key}] {label}" for key, label in MENU_ITEMS]
-    return "\n" + line + "\n" + title + "\n" + line + "\n  " + "\n  ".join(items) + "\n" + dash
+def render_menu() -> str:
+    width = 74
+    title = f"MERKLE TREE & SPV VERIFIER (v{PROTOCOL_VERSION})"
+    lines = [
+        "=" * width,
+        title.center(width),
+        "=" * width,
+    ]
+    for key, label in MENU_ITEMS:
+        lines.append(f"  [{key:>2}] {label}")
+    lines.append("-" * width)
+    return "\n".join(lines)
+
+
+def _export_menu_pdf() -> int:
+    txs = [
+        Transaction("tx-0", "alice", "bob", 100, DEMO_TIMESTAMP),
+        Transaction("tx-1", "bob", "carol", 250, DEMO_TIMESTAMP + 1),
+        Transaction("tx-2", "carol", "dave", 75, DEMO_TIMESTAMP + 2),
+        Transaction("tx-3", "dave", "alice", 40, DEMO_TIMESTAMP + 3),
+    ]
+    pdf_bytes = generate_audit_pdf_bytes(
+        txs,
+        report_title="Merkle Tree & SPV Audit Report",
+        auditor="Ezaan Zaheer",
+        notes="Generated from CLI menu [10]",
+    )
+    out = export_audit_pdf(pdf_bytes, "audit_report.pdf")
+    print(f"PDF generated: {out} ({len(pdf_bytes)} bytes)")
+    return 0
 
 
 def run_interactive_menu(
-    dispatch: Callable[[Sequence[str]], int],
-    *,
+    dispatcher: Callable[[list[str]], int],
     input_fn: Callable[[str], str] = input,
     open_browser: bool = True,
 ) -> int:
-    demo_chain = DEFAULT_DATA_DIR / "demo_chain.json"
-    max_option = max(int(key) for key, _ in MENU_ITEMS)
-
     while True:
-        print(_format_banner(PROTOCOL_VERSION))
-        try:
-            choice = input_fn(f"Select option [0-{max_option}]: ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print("\nExiting.")
-            return 0
         print()
+        print(render_menu())
+        choice = input_fn("Select option [0-10]: ").strip()
         if choice == "0":
             print("Goodbye.")
             return 0
-        if choice == "1":
-            dispatch(["demo"])
-            dispatch(["verify", "--chain", "demo_chain.json", "--proof", "demo_proof.json", "--block-index", "0"])
-        elif choice == "2":
-            if demo_chain.exists():
-                dispatch(["visualize", "--chain", "demo_chain.json", "--block-index", "0"])
-            else:
-                dispatch(["visualize", "--tx-count", "5", "--tx-index", "2"])
-        elif choice == "3":
-            dispatch(["tamper-demo"])
-        elif choice == "4":
-            dispatch(["security-demos"])
-        elif choice == "5":
-            dispatch(["benchmark"])
-        elif choice == "6":
-            rc = dispatch(["report"])
-            if rc == 0 and open_browser:
-                _open_in_browser(DEFAULT_DATA_DIR / "audit_report.html")
-        elif choice == "7":
-            _run_unit_tests()
-        elif choice == "8":
-            dispatch(["extended-demos"])
-        else:
-            print(f"Invalid option: {choice!r}. Enter a number from 0 to {max_option}.")
+        if choice == "10":
+            try:
+                _export_menu_pdf()
+            except Exception as exc:
+                print(f"[ERROR] {exc}")
+            continue
+        args = _DISPATCH_ARGS.get(choice)
+        if args is None:
+            print("Invalid selection. Enter a number from 0 to 10.")
+            continue
+        cmd_args = list(args)
+        if choice == "9" and not open_browser:
+            cmd_args.append("--no-browser")
+        rc = dispatcher(cmd_args)
+        if rc != 0:
+            print(f"[WARN] Command exited with code {rc}.")
