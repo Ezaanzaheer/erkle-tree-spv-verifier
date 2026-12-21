@@ -69,3 +69,9 @@ py -m unittest discover -s tests -v
 * **Threat Model:** See `docs/THREAT_MODEL.md` for mitigated threats, DoS bounds, anchor trust assumptions, and out-of-scope gaps.
 * **Future Work:** Ed25519 transaction signatures (address binding), per-account nonce/balance double-spend checks, and multi-node P2P consensus are intentionally outside this zero-dependency Merkle/SPV core.
 * **Cross-Platform Verification:** Automated CI runs on GitHub Actions (`ubuntu-latest`) on pushes to `main`. Local Linux/VM command: `python3 -m unittest discover -s tests -v`.
+
+## Web Console Default Startup & PDF Export
+
+- `py main.py` launches the hardened localhost Web Security Console (`http://127.0.0.1:8080`) with a live transaction entry form, tamper simulation, SPV proof verification, and pure-Python PDF 1.4 audit export (`src/pdf_export.py`).
+- `py main.py menu` opens the classic interactive terminal menu `[0-8]`.
+- `py main.py web --port 8081 --no-browser` starts the console on a custom port without opening a browser.

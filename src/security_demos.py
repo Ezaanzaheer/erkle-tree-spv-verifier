@@ -22,7 +22,6 @@ from src.storage import load_blockchain, load_proof, save_blockchain, save_proof
 from src.transaction import Transaction
 
 DEMO_TIMESTAMP: int = 1_700_000_000
-_DEMO_TIMESTAMP: int = DEMO_TIMESTAMP
 _DEMO_DIFFICULTY: int = 1
 
 

@@ -2,7 +2,7 @@
 
 ## Scope & Intended Use
 
-This repository is an educational, security-hardened reference implementation of a SHA-256 Merkle Tree, SPV block headers, and fail-closed persistence. It is designed for cryptography coursework, security demonstrations, and verification audits?not as a production consensus network.
+This repository is an educational, security-hardened reference implementation of a SHA-256 Merkle Tree, SPV block headers, and fail-closed persistence. It is designed for cryptography coursework, security demonstrations, and verification audits - not as a production consensus network.
 
 ## Enforced Controls
 
