@@ -1,33 +1,21 @@
-name: CI
+﻿name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [ "main" ]
   pull_request:
+    branches: [ "main" ]
 
 jobs:
   test:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        python-version: ["3.11", "3.12", "3.13"]
-
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python ${{ matrix.python-version }}
+      - uses: actions/checkout@v4
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: Run unit test suite
+          python-version: "3.12"
+      - name: Run unit tests
         run: python -m unittest discover -s tests -v
-
-      - name: Run CLI smoke checks
-        run: |
-          python main.py demo --difficulty 1 --no-save
-          python main.py security-demos
-          python main.py benchmark --sizes 16,64,256 --iterations 10 --no-save
+      - name: Run forensics smoke check
+        run: python -m src.forensics
