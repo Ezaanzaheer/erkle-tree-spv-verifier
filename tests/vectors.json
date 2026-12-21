@@ -1,0 +1,17 @@
+{
+  "description": "Known-answer vectors for Merkle Tree & SPV Verifier (v1.0)",
+  "algo": "SHA-256",
+  "tx_count": 4,
+  "expected_root": "2af03182bfdbab52287e62e26a6fab3196d40931117669cc8b2f89a2802c3006",
+  "tx_0_leaf_hash": "720f904825831f807de51d334b83fce552a853c81c41cd6de50d5819fdb45e13",
+  "tx_0_steps": [
+    {
+      "sibling_hash": "7d29850b767baac1182480f1dc6828abb05c93184b280a42a1559d8e59a5a3d9",
+      "position": "right"
+    },
+    {
+      "sibling_hash": "c29728fca1c0be9eba9f071a863b258ea594b207bed6ac021f30f9457ca03f0f",
+      "position": "right"
+    }
+  ]
+}
