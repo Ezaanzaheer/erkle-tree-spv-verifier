@@ -1,17 +1,20 @@
 ﻿from __future__ import annotations
 
 import json
+import time
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from src.bundle import build_bundle, verify_bundle
-from src.forensics import run_forensics_diff
+from src.merkle_tree import MerkleTree
 from src.transaction import Transaction
 
-DEMO_TXS = [
-    Transaction(f"tx-{i}", "alice", "bob", 25 + i, 1700000000 + i)
-    for i in range(4)
+LEDGER: list[Transaction] = [
+    Transaction("tx-1001", "hamdard_treasury", "lab_vendor", 1500, 1700000100),
+    Transaction("tx-1002", "fee_office", "cloud_host", 420, 1700000200),
+    Transaction("tx-1003", "research_grant", "hw_supplier", 890, 1700000300),
+    Transaction("tx-1004", "admin_ops", "isp_billing", 310, 1700000400),
 ]
 
 HTML_PAGE = """<!DOCTYPE html>
@@ -19,82 +22,136 @@ HTML_PAGE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Merkle Tree & SPV Security Console</title>
+<title>Merkle SPV Verifier</title>
 <style>
-  :root { --bg: #0b1020; --card: #131a2e; --border: #253052; --text: #e6edf7; --muted: #8fa1c7; --ok: #22c55e; --bad: #ef4444; --accent: #38bdf8; }
-  * { box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
-  .wrap { max-width: 1050px; margin: 0 auto; }
-  header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 20px; }
-  .badge { background: #102a43; color: var(--accent); border: 1px solid var(--accent); padding: 4px 10px; border-radius: 999px; font-size: 12px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
-  h2 { margin: 0 0 12px 0; font-size: 15px; color: var(--accent); text-transform: uppercase; letter-spacing: 0.05em; }
-  button { background: #1e293b; color: var(--text); border: 1px solid var(--border); padding: 8px 12px; border-radius: 6px; cursor: pointer; margin: 4px 4px 4px 0; }
-  button:hover { border-color: var(--accent); }
-  button.danger { border-color: var(--bad); color: #fecaca; }
-  pre { background: #070b16; border: 1px solid var(--border); padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; line-height: 1.45; }
-  .ok { color: var(--ok); font-weight: bold; }
-  .bad { color: var(--bad); font-weight: bold; }
+  :root { --bg: #0f172a; --panel: #1e293b; --border: #334155; --text: #f1f5f9; --muted: #94a3b8; --ok: #4ade80; --bad: #f87171; --btn: #2563eb; }
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+  h2 { margin: 0 0 10px 0; font-size: 14px; font-weight: 600; color: #cbd5e1; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  input, textarea { background: #0b1120; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; font-size: 13px; }
+  input { flex: 1; min-width: 100px; }
+  textarea { width: 100%; min-height: 150px; resize: vertical; }
+  button { background: var(--btn); color: #fff; border: none; padding: 7px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  button.sec { background: #334155; }
+  button.danger { background: #991b1b; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  pre { background: #0b1120; border: 1px solid var(--border); padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; max-height: 260px; }
+  .ok { color: var(--ok); font-weight: 600; }
+  .bad { color: var(--bad); font-weight: 600; }
   .muted { color: var(--muted); font-size: 12px; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <div>
-      <div style="font-size:20px;font-weight:bold;">MERKLE TREE & SPV SECURITY CONSOLE</div>
-      <div class="muted">Zero-Dependency Python Engine | SHA-256 Domain-Separated | Live Audit UI</div>
-    </div>
-    <span class="badge">LIVE LOCAL NODE :8080</span>
+    <h1>Merkle Tree &amp; SPV Verifier</h1>
+    <div class="mono muted">Root: <span id="rootHash">loading...</span></div>
   </header>
 
   <div class="grid">
     <div class="card">
-      <h2>1. SPV Inclusion & Bundle Audit</h2>
-      <div class="muted">Select a transaction to generate & cryptographically verify its portable SPV bundle:</div>
-      <div style="margin-top:10px;">
-        <button onclick="verifyTx('tx-0')">Verify tx-0</button>
-        <button onclick="verifyTx('tx-1')">Verify tx-1</button>
-        <button onclick="verifyTx('tx-2')">Verify tx-2</button>
-        <button onclick="verifyTx('tx-3')">Verify tx-3</button>
+      <h2>Block Transactions</h2>
+      <div class="row">
+        <input id="txId" placeholder="tx_id (e.g. tx-1005)" />
+        <input id="sender" placeholder="sender" />
+        <input id="recipient" placeholder="recipient" />
+        <input id="amount" type="number" placeholder="amount" />
+        <button onclick="addTx()">Add</button>
       </div>
-      <div id="spvStatus" style="margin-top:10px;"></div>
-      <pre id="spvOut">Click a transaction above to inspect its SPV bundle...</pre>
+      <table>
+        <thead><tr><th>ID</th><th>From</th><th>To</th><th>Amt</th><th>Actions</th></tr></thead>
+        <tbody id="txRows"></tbody>
+      </table>
+      <div id="tamperMsg" class="mono" style="margin-top:10px;"></div>
     </div>
 
     <div class="card">
-      <h2>2. Adversarial Tamper Forensics</h2>
-      <div class="muted">Inject a +1 amount mutation and trace the exact Merkle root divergence & blast radius:</div>
-      <div style="margin-top:10px;">
-        <button class="danger" onclick="runTamper(0)">Tamper tx-0 (+1)</button>
-        <button class="danger" onclick="runTamper(1)">Tamper tx-1 (+1)</button>
-        <button class="danger" onclick="runTamper(2)">Tamper tx-2 (+1)</button>
+      <h2>SPV Audit Bundle (Generate &amp; Verify)</h2>
+      <div class="muted" style="margin-bottom:8px;">Click "Proof" on any transaction, or edit the JSON below to test tamper rejection.</div>
+      <textarea id="bundleBox" class="mono" placeholder="SPV bundle JSON will appear here..."></textarea>
+      <div class="row" style="margin-top:8px;">
+        <button onclick="verifyCustomBundle()">Verify Bundle JSON</button>
+        <span id="verifyStatus" class="mono" style="align-self:center;"></span>
       </div>
-      <div id="tamperStatus" style="margin-top:10px;"></div>
-      <pre id="tamperOut">Click a tamper button to run forensic diff...</pre>
     </div>
   </div>
 </div>
 
 <script>
-async function verifyTx(txId) {
-  const res = await fetch('/api/proof?tx_id=' + encodeURIComponent(txId));
+async function loadState() {
+  const res = await fetch('/api/state');
   const data = await res.json();
-  document.getElementById('spvStatus').innerHTML = data.verified
-    ? '<span class="ok">[PASS] SPV Bundle & Merkle Proof Verified (' + data.reason + ')</span>'
-    : '<span class="bad">[FAIL] Verification Rejected (' + data.reason + ')</span>';
-  document.getElementById('spvOut').textContent = JSON.stringify(data.bundle, null, 2);
+  document.getElementById('rootHash').textContent = data.root;
+  const tbody = document.getElementById('txRows');
+  tbody.innerHTML = '';
+  data.transactions.forEach((tx, idx) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="mono">${tx.tx_id}</td>
+      <td>${tx.sender}</td>
+      <td>${tx.recipient}</td>
+      <td class="mono">${tx.amount}</td>
+      <td>
+        <button class="sec" onclick="getProof('${tx.tx_id}')">Proof</button>
+        <button class="danger" onclick="tamperTx(${idx})">Mutate +1</button>
+      </td>`;
+    tbody.appendChild(tr);
+  });
 }
 
-async function runTamper(idx) {
-  const res = await fetch('/api/tamper?tx_index=' + idx);
+async function addTx() {
+  const payload = {
+    tx_id: document.getElementById('txId').value.trim(),
+    sender: document.getElementById('sender').value.trim(),
+    recipient: document.getElementById('recipient').value.trim(),
+    amount: Number(document.getElementById('amount').value)
+  };
+  const res = await fetch('/api/tx', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
   const data = await res.json();
-  document.getElementById('tamperStatus').innerHTML =
-    '<span class="bad">[ALERT] Integrity Breach Detected on ' + data.target_tx + ' (' + data.amount_change + ')</span>';
-  document.getElementById('tamperOut').textContent = JSON.stringify(data, null, 2);
+  if (!res.ok) { alert(data.error || 'Invalid transaction'); return; }
+  document.getElementById('txId').value = '';
+  document.getElementById('amount').value = '';
+  loadState();
 }
-verifyTx('tx-0');
+
+async function getProof(txId) {
+  const res = await fetch('/api/proof?tx_id=' + encodeURIComponent(txId));
+  const data = await res.json();
+  document.getElementById('bundleBox').value = JSON.stringify(data.bundle, null, 2);
+  document.getElementById('verifyStatus').innerHTML = data.verified
+    ? '<span class="ok">VALID (' + data.reason + ')</span>'
+    : '<span class="bad">INVALID (' + data.reason + ')</span>';
+}
+
+async function tamperTx(idx) {
+  const res = await fetch('/api/tamper?idx=' + idx, { method: 'POST' });
+  const data = await res.json();
+  document.getElementById('tamperMsg').innerHTML =
+    '<span class="bad">Root changed on ' + data.tx_id + ':</span><br>' +
+    'Before: ' + data.old_root.slice(0, 24) + '...<br>' +
+    'After:  ' + data.new_root.slice(0, 24) + '...';
+  loadState();
+}
+
+async function verifyCustomBundle() {
+  const raw = document.getElementById('bundleBox').value;
+  const res = await fetch('/api/verify', { method: 'POST', headers: {'Content-Type':'application/json'}, body: raw });
+  const data = await res.json();
+  document.getElementById('verifyStatus').innerHTML = data.verified
+    ? '<span class="ok">VALID (' + data.reason + ')</span>'
+    : '<span class="bad">REJECTED (' + data.reason + ')</span>';
+}
+
+loadState();
 </script>
 </body>
 </html>
@@ -110,6 +167,10 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def _read_body(self) -> bytes:
+        length = int(self.headers.get("Content-Length", "0"))
+        return self.rfile.read(min(length, 1024 * 256))
+
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         qs = urllib.parse.parse_qs(parsed.query)
@@ -123,36 +184,80 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             self.wfile.write(raw)
             return
 
+        if parsed.path == "/api/state":
+            tree = MerkleTree(LEDGER)
+            self._send_json({
+                "root": tree.root,
+                "transactions": [
+                    {"tx_id": t.tx_id, "sender": t.sender, "recipient": t.recipient, "amount": t.amount}
+                    for t in LEDGER
+                ],
+            })
+            return
+
         if parsed.path == "/api/proof":
-            tx_id = qs.get("tx_id", ["tx-0"])[0]
+            tx_id = qs.get("tx_id", [""])[0]
             try:
-                bundle = build_bundle(DEMO_TXS, tx_id, block_height=1)
+                bundle = build_bundle(LEDGER, tx_id, block_height=1)
                 ok, reason = verify_bundle(bundle)
                 self._send_json({"verified": ok, "reason": reason, "bundle": bundle})
             except Exception as exc:
                 self._send_json({"verified": False, "reason": str(exc), "bundle": {}}, 400)
             return
 
-        if parsed.path == "/api/tamper":
+        self._send_json({"error": "not_found"}, 404)
+
+    def do_POST(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
+
+        if parsed.path == "/api/tx":
             try:
-                idx = int(qs.get("tx_index", ["0"])[0])
-                result = run_forensics_diff(idx)
-                self._send_json(result)
+                body = json.loads(self._read_body().decode("utf-8"))
+                tx = Transaction(
+                    body["tx_id"],
+                    body["sender"],
+                    body["recipient"],
+                    int(body["amount"]),
+                    int(time.time()),
+                )
+                LEDGER.append(tx)
+                self._send_json({"ok": True, "count": len(LEDGER)})
             except Exception as exc:
                 self._send_json({"error": str(exc)}, 400)
+            return
+
+        if parsed.path == "/api/tamper":
+            try:
+                idx = int(qs.get("idx", ["0"])[0])
+                old_root = MerkleTree(LEDGER).root
+                t = LEDGER[idx]
+                LEDGER[idx] = Transaction(t.tx_id, t.sender, t.recipient, t.amount + 1, t.timestamp)
+                new_root = MerkleTree(LEDGER).root
+                self._send_json({"tx_id": t.tx_id, "old_root": old_root, "new_root": new_root})
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+
+        if parsed.path == "/api/verify":
+            try:
+                bundle = json.loads(self._read_body().decode("utf-8"))
+                ok, reason = verify_bundle(bundle)
+                self._send_json({"verified": ok, "reason": reason})
+            except Exception as exc:
+                self._send_json({"verified": False, "reason": f"invalid_json: {exc}"}, 400)
             return
 
         self._send_json({"error": "not_found"}, 404)
 
     def log_message(self, format: str, *args) -> None:
-        return  # Keep terminal clean during demos
+        return
 
 
 def main(host: str = "127.0.0.1", port: int = 8080) -> None:
     server = ThreadingHTTPServer((host, port), ConsoleHandler)
     url = f"http://{host}:{port}"
-    print(f"[*] Merkle Tree & SPV Security Console running at {url}")
-    print("[*] Press Ctrl+C to stop.")
+    print(f"Serving Merkle SPV Verifier on {url} (Ctrl+C to stop)")
     try:
         webbrowser.open(url)
     except Exception:
@@ -160,7 +265,7 @@ def main(host: str = "127.0.0.1", port: int = 8080) -> None:
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\n[*] Console stopped.")
+        pass
     finally:
         server.server_close()
 
