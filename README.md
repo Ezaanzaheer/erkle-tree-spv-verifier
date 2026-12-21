@@ -56,3 +56,16 @@ py -m unittest discover -s tests -v
 * **Portable SPV Audit Bundles (src/bundle.py):** Self-contained SHA-256 verifiable JSON proof bundles (spv-audit-bundle/v1).
 * **Known-Answer Test Vectors (tests/vectors.json):** Deterministic SHA-256 Merkle root and leaf verification (25/25 unit tests).
 * **Automated CI:** GitHub Actions (.github/workflows/ci.yml) runs the full unittest suite and forensics smoke check on every push to main.
+
+## Exit Codes & Demo Semantics
+
+* `verify`: returns `0` when chain/proof audit passes, and `1` when integrity fails or input is invalid.
+* `tamper-demo`: returns `0` when the simulated `+1` tamper attack is reproduced and caught by audit and SPV checks.
+* `extended-demos`: returns `0` when all 5 negative security checks pass, the rebuilt chain passes local/disk PoW audit, and the external trusted anchor catches the rewrite.
+* `security-demos` / `benchmark` / `report` / `visualize`: return `0` on success, `1` on error.
+
+## Scope & Limitations
+
+* **Threat Model:** See `docs/THREAT_MODEL.md` for mitigated threats, DoS bounds, anchor trust assumptions, and out-of-scope gaps.
+* **Future Work:** Ed25519 transaction signatures (address binding), per-account nonce/balance double-spend checks, and multi-node P2P consensus are intentionally outside this zero-dependency Merkle/SPV core.
+* **Cross-Platform Verification:** Automated CI runs on GitHub Actions (`ubuntu-latest`) on pushes to `main`. Local Linux/VM command: `python3 -m unittest discover -s tests -v`.

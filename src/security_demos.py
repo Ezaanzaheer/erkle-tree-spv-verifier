@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import platform
+import statistics
 import tempfile
 import time
 from dataclasses import dataclass, replace
@@ -13,10 +15,10 @@ from typing import Any
 from src.block import Block, BlockHeader, verify_spv_inclusion
 from src.blockchain import Blockchain
 from src.constants import DEFAULT_HASH_ALGO, PROTOCOL_VERSION
-from src.exceptions import IntegrityError, PersistenceError, ValidationError
+from src.exceptions import PersistenceError, ValidationError
 from src.hashing import constant_time_equal, hash_internal, hash_leaf
 from src.merkle_tree import MerkleTree, ProofStep, compute_root_from_proof, verify_proof
-from src.storage import load_blockchain, load_proof, save_proof
+from src.storage import load_blockchain, load_proof, save_blockchain, save_proof
 from src.transaction import Transaction
 
 DEMO_TIMESTAMP: int = 1_700_000_000
@@ -38,6 +40,14 @@ class DemoResult:
 def _naive_sha256(data: bytes) -> str:
     """Compute unprefixed SHA-256 digest (vulnerable to domain-confusion attacks)."""
     return hashlib.sha256(data).hexdigest()
+
+
+def _runtime_env() -> dict[str, str]:
+    return {
+        "python": platform.python_version(),
+        "os": platform.platform(),
+        "cpu": platform.processor() or platform.machine() or "unknown",
+    }
 
 
 def demo_second_preimage_confusion() -> DemoResult:
@@ -222,8 +232,11 @@ def _build_deterministic_demo_chain(difficulty: int = 2) -> Blockchain:
 def run_full_rebuild_demo(
     chain: Blockchain | None = None,
     difficulty_levels: tuple[int, ...] = (1, 2, 3),
+    repeats: int = 5,
 ) -> dict[str, Any]:
-    """Execute a real full-chain PoW rebuild using Block.mine() and compare against a trusted anchor."""
+    """Execute a real full-chain PoW rebuild with disk round-trip audit and median timing."""
+    if repeats < 2:
+        raise ValidationError("repeats must be at least 2 to compute standard deviation.")
     target_chain = _build_deterministic_demo_chain(difficulty=2) if chain is None else chain
     if not target_chain.blocks or target_chain.latest_block is None:
         raise ValidationError("chain must contain at least one block.")
@@ -267,9 +280,18 @@ def run_full_rebuild_demo(
         blocks=tuple(rebuilt_blocks),
     )
 
-    naive_audit_errors = rebuilt_chain.audit_chain(check_pow=True)
+    naive_audit_passed = len(rebuilt_chain.audit_chain(check_pow=True)) == 0
+
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        save_blockchain(rebuilt_chain, "rebuilt_chain.json", base_dir=base)
+        reloaded = load_blockchain("rebuilt_chain.json", base_dir=base, verify=True, check_pow=True)
+        reloaded_tip = reloaded.latest_block.block_hash if reloaded.latest_block else ""
+        disk_audit_passed = len(reloaded.audit_chain(check_pow=True)) == 0 and reloaded_tip == (
+            rebuilt_chain.latest_block.block_hash if rebuilt_chain.latest_block else ""
+        )
+
     rebuilt_tip = rebuilt_chain.latest_block.block_hash if rebuilt_chain.latest_block else ""
-    naive_audit_passed = len(naive_audit_errors) == 0
     anchor_caught = not constant_time_equal(rebuilt_tip, trusted_anchor)
     cascade_remined = (
         len(rebuilt_blocks) > 1
@@ -279,7 +301,7 @@ def run_full_rebuild_demo(
 
     cost_scaling: list[dict[str, Any]] = []
     for diff in difficulty_levels:
-        t0 = time.perf_counter()
+        # 1 warm-up run excluded from timing
         mined = Block.mine(
             index=b0.header.index,
             prev_hash=b0.header.prev_hash,
@@ -290,13 +312,29 @@ def run_full_rebuild_demo(
             version=target_chain.version,
             algo=target_chain.algo,
         )
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        timings_ms: list[float] = []
+        for _ in range(repeats):
+            t0 = time.perf_counter()
+            mined = Block.mine(
+                index=b0.header.index,
+                prev_hash=b0.header.prev_hash,
+                transactions=tampered_txs,
+                timestamp=b0.header.timestamp,
+                difficulty=diff,
+                chain_id=target_chain.chain_id,
+                version=target_chain.version,
+                algo=target_chain.algo,
+            )
+            timings_ms.append((time.perf_counter() - t0) * 1000.0)
         cost_scaling.append(
             {
                 "difficulty": diff,
                 "nonce": mined.header.nonce,
                 "attempts": mined.header.nonce + 1,
-                "elapsed_ms": round(elapsed_ms, 2),
+                "runs": repeats,
+                "median_ms": round(statistics.median(timings_ms), 2),
+                "stdev_ms": round(statistics.stdev(timings_ms), 2),
+                "elapsed_ms": round(statistics.median(timings_ms), 2),
                 "block_hash": mined.block_hash[:16] + "...",
             }
         )
@@ -309,14 +347,16 @@ def run_full_rebuild_demo(
         "trusted_anchor_tip": trusted_anchor,
         "rebuilt_tip": rebuilt_tip,
         "naive_audit_passed": naive_audit_passed,
+        "disk_audit_passed": disk_audit_passed,
         "anchor_caught": anchor_caught,
         "cascade_remined": cascade_remined,
+        "env": _runtime_env(),
         "cost_scaling": cost_scaling,
     }
 
 
 def run_extended_security_checks() -> list[dict[str, Any]]:
-    """Run real negative security checks against MerkleProof, storage loaders, and BlockHeader."""
+    """Run real negative security checks with exact expected exception types."""
     txs = [
         Transaction(f"tx-{i}", "alice", "bob", 10 + i, timestamp=DEMO_TIMESTAMP + i)
         for i in range(4)
@@ -348,7 +388,7 @@ def run_extended_security_checks() -> list[dict[str, Any]]:
         and not verify_proof(fake_proof, tree.root)
     )
 
-    # 4. Malformed JSON / duplicate keys / missing schema / unknown version via real storage loaders
+    # 4. Malformed JSON / duplicate keys / missing schema / unknown version with exact exception checks
     rejected_all = True
     tested_cases = 0
     with tempfile.TemporaryDirectory() as tmp:
@@ -358,36 +398,34 @@ def run_extended_security_checks() -> list[dict[str, Any]]:
         if not verify_proof(loaded_valid, tree.root):
             rejected_all = False
 
-        bad_proof_payload = proof.to_dict()
-        bad_proof_payload["version"] = "9.9"
-        chain_cases = {
-            "bad_syntax.json": "{bad json",
-            "dup_keys.json": '{"version":"1.0","version":"1.0"}',
-            "missing_fields.json": json.dumps({"blocks": []}),
-            "bad_chain_version.json": json.dumps(
-                {"version": "9.9", "algo": "sha256", "chain_id": "demo", "difficulty": 1, "blocks": []}
+        chain_cases: tuple[tuple[str, str, type[Exception]], ...] = (
+            ("bad_syntax.json", "{bad json", PersistenceError),
+            ("dup_keys.json", '{"version":"1.0","version":"1.0"}', PersistenceError),
+            ("missing_fields.json", json.dumps({"blocks": []}), ValidationError),
+            (
+                "bad_chain_version.json",
+                json.dumps({"version": "9.9", "algo": "sha256", "chain_id": "demo", "difficulty": 1, "blocks": []}),
+                ValidationError,
             ),
-        }
-        for name, raw in chain_cases.items():
+        )
+        for name, raw, expected_exc in chain_cases:
             tested_cases += 1
             (base / name).write_text(raw, encoding="utf-8")
-            case_rejected = False
             try:
                 load_blockchain(name, base_dir=base, verify=True, check_pow=False)
-            except (PersistenceError, ValidationError, IntegrityError):
-                case_rejected = True
-            if not case_rejected:
                 rejected_all = False
+            except expected_exc:
+                pass
 
+        bad_proof_payload = proof.to_dict()
+        bad_proof_payload["version"] = "9.9"
         tested_cases += 1
         (base / "bad_proof_version.json").write_text(json.dumps(bad_proof_payload), encoding="utf-8")
-        proof_case_rejected = False
         try:
             load_proof("bad_proof_version.json", base_dir=base)
-        except (PersistenceError, ValidationError, IntegrityError):
-            proof_case_rejected = True
-        if not proof_case_rejected:
             rejected_all = False
+        except ValidationError:
+            pass
 
     # 5. chain_id isolation inside BlockHeader.compute_hash()
     h_alpha = BlockHeader(
@@ -424,7 +462,7 @@ def run_extended_security_checks() -> list[dict[str, Any]]:
         {
             "name": "malformed_json_schema_version",
             "blocked": rejected_all,
-            "detail": f"{tested_cases} invalid files rejected by load_blockchain()/load_proof()",
+            "detail": f"{tested_cases} invalid files raised exact PersistenceError/ValidationError",
         },
         {
             "name": "chain_id_header_hash_isolation",

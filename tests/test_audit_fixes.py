@@ -39,18 +39,22 @@ class TestAuditFixes(unittest.TestCase):
 
     def test_extended_security_checks_all_blocked(self) -> None:
         results = run_extended_security_checks()
-        self.assertGreaterEqual(len(results), 5)
+        self.assertEqual(len(results), 5)
         for item in results:
             self.assertTrue(item["blocked"], f"Check failed: {item}")
 
     def test_full_rebuild_naive_passes_anchor_catches(self) -> None:
         res = run_full_rebuild_demo(difficulty_levels=(1, 2))
         self.assertTrue(res["naive_audit_passed"])
+        self.assertTrue(res["disk_audit_passed"])
         self.assertTrue(res["anchor_caught"])
+        self.assertIn("python", res["env"])
         self.assertTrue(res["cascade_remined"])
         self.assertNotEqual(res["orig_b0_hash"], res["rebuilt_b0_hash"])
         for row in res["cost_scaling"]:
             self.assertGreaterEqual(row["attempts"], 1)
+            self.assertEqual(row["runs"], 5)
+            self.assertIn("median_ms", row)
 
     def test_chain_id_changes_header_hash(self) -> None:
         h1 = BlockHeader(

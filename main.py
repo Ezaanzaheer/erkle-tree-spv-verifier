@@ -280,17 +280,26 @@ def _cmd_extended_demos(_args: argparse.Namespace) -> int:
     print(f"  Rebuilt B0 hash    : {rebuild['rebuilt_b0_hash'][:24]}...")
     print(f"  Trusted anchor tip : {rebuild['trusted_anchor_tip'][:24]}...")
     print(f"  Rebuilt chain tip  : {rebuild['rebuilt_tip'][:24]}...")
+    env = rebuild["env"]
     print(f"  Naive PoW audit    : {'PASS (BYPASSED BY REBUILD)' if rebuild['naive_audit_passed'] else 'FAIL'}")
+    print(f"  Disk reload audit  : {'PASS (BYPASSED WITHOUT ANCHOR)' if rebuild['disk_audit_passed'] else 'FAIL'}")
     print(f"  External anchor    : {'FAIL (ANCHOR CAUGHT)' if rebuild['anchor_caught'] else 'PASS (MISSED)'}")
     print(f"  Cascade re-mined   : {rebuild['cascade_remined']}")
-    print("  PoW rewrite cost (re-mining altered Block 0):")
+    print(f"  Environment        : Python {env['python']} | {env['os']} | {env['cpu']}")
+    print("  PoW rewrite cost (1 warm-up + median of 5 runs, altered Block 0):")
     for row in rebuild["cost_scaling"]:
         print(
-            f"    diff={row['difficulty']} nonce={row['nonce']:>6} "
-            f"attempts={row['attempts']:>6} elapsed={row['elapsed_ms']:>7.2f}ms hash={row['block_hash']}"
+            f"    diff={row['difficulty']} nonce={row['nonce']:>6} attempts={row['attempts']:>6} "
+            f"median={row['median_ms']:>6.2f}ms (?{row['stdev_ms']:.2f}ms) hash={row['block_hash']}"
         )
+    print("  Note               : exit 0 means expected attack reproduction and anchor detection.")
 
-    rebuild_ok = rebuild["naive_audit_passed"] and rebuild["anchor_caught"] and rebuild["cascade_remined"]
+    rebuild_ok = (
+        rebuild["naive_audit_passed"]
+        and rebuild["disk_audit_passed"]
+        and rebuild["anchor_caught"]
+        and rebuild["cascade_remined"]
+    )
     return 0 if (checks_ok and rebuild_ok) else 1
 
 
