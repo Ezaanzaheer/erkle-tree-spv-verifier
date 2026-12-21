@@ -232,7 +232,7 @@ def _build_deterministic_demo_chain(difficulty: int = 2) -> Blockchain:
 def run_full_rebuild_demo(
     chain: Blockchain | None = None,
     difficulty_levels: tuple[int, ...] = (1, 2, 3),
-    repeats: int = 5,
+    repeats: int = 10,
 ) -> dict[str, Any]:
     """Execute a real full-chain PoW rebuild with disk round-trip audit and median timing."""
     if repeats < 2:

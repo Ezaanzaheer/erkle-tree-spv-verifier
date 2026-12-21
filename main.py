@@ -286,13 +286,15 @@ def _cmd_extended_demos(_args: argparse.Namespace) -> int:
     print(f"  External anchor    : {'FAIL (ANCHOR CAUGHT)' if rebuild['anchor_caught'] else 'PASS (MISSED)'}")
     print(f"  Cascade re-mined   : {rebuild['cascade_remined']}")
     print(f"  Environment        : Python {env['python']} | {env['os']} | {env['cpu']}")
-    print("  PoW rewrite cost (1 warm-up + median of 5 runs, altered Block 0):")
+    runs = rebuild["cost_scaling"][0]["runs"] if rebuild["cost_scaling"] else 0
+    print(f"  PoW rewrite cost (1 warm-up + median of {runs} runs, altered Block 0):")
     for row in rebuild["cost_scaling"]:
         print(
             f"    diff={row['difficulty']} nonce={row['nonce']:>6} attempts={row['attempts']:>6} "
             f"median={row['median_ms']:>6.2f}ms (+/-{row['stdev_ms']:.2f}ms) hash={row['block_hash']}"
         )
-    print("  Note               : exit 0 means expected attack reproduction and anchor detection.")
+    print("  Timing note        : small sample variance reflects OS scheduling and CPU frequency scaling.")
+    print("  Exit code note     : exit 0 means all checks passed and the external anchor caught the rebuild.")
 
     rebuild_ok = (
         rebuild["naive_audit_passed"]

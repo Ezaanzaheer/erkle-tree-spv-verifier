@@ -53,7 +53,7 @@ class TestAuditFixes(unittest.TestCase):
         self.assertNotEqual(res["orig_b0_hash"], res["rebuilt_b0_hash"])
         for row in res["cost_scaling"]:
             self.assertGreaterEqual(row["attempts"], 1)
-            self.assertEqual(row["runs"], 5)
+            self.assertEqual(row["runs"], 10)
             self.assertIn("median_ms", row)
 
     def test_chain_id_changes_header_hash(self) -> None:
