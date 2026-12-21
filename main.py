@@ -18,6 +18,7 @@ from src.blockchain import Blockchain
 from src.constants import MAX_TX_PER_BLOCK, PROTOCOL_VERSION
 from src.exceptions import MerkleError, ValidationError
 from src.menu import run_interactive_menu
+from src.web_console import main as run_web_console
 from src.merkle_tree import MerkleTree
 from src.reporting import export_html_report, generate_html_report
 from src.security_demos import (
@@ -360,6 +361,16 @@ def _cmd_report(args: argparse.Namespace) -> int:
 DEFAULT_BENCHMARK_ITERATIONS = 50
 
 
+def _cmd_web(args: argparse.Namespace) -> int:
+    """Launch the localhost web security console with entry form and PDF export."""
+    return run_web_console(host=args.host, port=args.port, open_browser=not args.no_browser)
+
+
+def _cmd_menu(_args: argparse.Namespace) -> int:
+    """Launch the classic interactive terminal menu."""
+    return run_interactive_menu(main)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -423,6 +434,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("--iterations", type=int, default=DEFAULT_BENCHMARK_ITERATIONS, help="Iterations per proof/verify timing.")
     p_rep.set_defaults(func=_cmd_report)
 
+    p_web = sub.add_parser("web", help="Launch the localhost web console (entry form + PDF report).")
+    p_web.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1).")
+    p_web.add_argument("--port", type=int, default=8080, help="Bind port (default: 8080).")
+    p_web.add_argument("--no-browser", action="store_true", help="Do not auto-open browser.")
+    p_web.set_defaults(func=_cmd_web)
+
+    p_menu = sub.add_parser("menu", help="Launch the interactive terminal menu [0-8].")
+    p_menu.set_defaults(func=_cmd_menu)
+
     return parser
 
 
@@ -430,7 +450,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point returning a POSIX-compatible exit code."""
     raw_args = list(sys.argv[1:] if argv is None else argv)
     if not raw_args:
-        return run_interactive_menu(main)
+        return run_web_console()
     parser = build_parser()
     args = parser.parse_args(raw_args)
     try:
