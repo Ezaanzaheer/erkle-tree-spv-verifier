@@ -48,3 +48,11 @@ py -m unittest discover -s tests -v
 ## Cross-Platform Commands
 - **Windows (PowerShell):** `py main.py` and `py -m unittest discover -s tests -v` (artifacts under `data\...`)
 - **Linux / VM:** `python3 main.py` and `python3 -m unittest discover -s tests -v` (artifacts under `data/...`)
+
+## Pro Features & Security Console
+
+* **Live Local Web Security Console:** Zero-dependency browser dashboard ([http://127.0.0.1:8080](http://127.0.0.1:8080)) for real-time SPV bundle verification and +1 tamper forensics: py -m src.web_console
+* **Forensics Tamper Diff:** Traces exact Merkle root divergence and blast radius on transaction mutation: py -m src.forensics
+* **Portable SPV Audit Bundles (src/bundle.py):** Self-contained SHA-256 verifiable JSON proof bundles (spv-audit-bundle/v1).
+* **Known-Answer Test Vectors (tests/vectors.json):** Deterministic SHA-256 Merkle root and leaf verification (25/25 unit tests).
+* **Automated CI:** GitHub Actions (.github/workflows/ci.yml) runs the full unittest suite and forensics smoke check on every push to main.
