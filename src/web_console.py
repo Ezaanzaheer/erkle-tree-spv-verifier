@@ -1,23 +1,37 @@
-"""Hardened localhost web security console with live entries and pure-Python PDF export."""
+"""Hardened localhost web security console with live entries, [1]-[8] suite, and PDF export."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import math
 import threading
 import time
+import unittest
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+from src.block import verify_spv_inclusion
+from src.blockchain import Blockchain
 from src.bundle import build_bundle, verify_bundle
 from src.constants import MAX_TX_PER_BLOCK, PROTOCOL_VERSION
 from src.exceptions import MerkleError
+from src.menu import MENU_ITEMS
 from src.merkle_tree import MerkleTree
 from src.pdf_export import export_audit_pdf, generate_audit_pdf_bytes
-from src.security_demos import DEMO_TIMESTAMP, run_extended_security_checks
+from src.reporting import export_html_report, generate_html_report
+from src.security_demos import (
+    DEMO_TIMESTAMP,
+    run_all_security_demos,
+    run_extended_security_checks,
+    run_full_rebuild_demo,
+)
 from src.storage import DEFAULT_DATA_DIR
 from src.transaction import Transaction
+from src.visualizer import render_merkle_tree
 
 MAX_BODY_BYTES: int = 64 * 1024
 _LOCK = threading.Lock()
@@ -51,53 +65,167 @@ def reset_ledger() -> None:
         BASELINE_ROOT = MerkleTree(LEDGER).root
 
 
+def _run_suite_step(step: str, tx_snapshot: list[Transaction]) -> dict[str, Any]:
+    if step == "1":
+        chain = Blockchain(difficulty=1)
+        b0 = chain.add_block(tx_snapshot[:2] or tx_snapshot, timestamp=DEMO_TIMESTAMP)
+        b1 = chain.add_block(tx_snapshot[2:] or tx_snapshot[:1], timestamp=DEMO_TIMESTAMP + 10)
+        proof = b0.get_proof(0)
+        spv_ok = verify_spv_inclusion(b0.header, b0.block_hash, proof, leaf_hash=b0.transactions[0].compute_hash())
+        lines = [
+            f"[1] 2-Block Demo Chain & SPV Verification (v{PROTOCOL_VERSION})",
+            f"  Chain height : {len(chain.blocks)} (difficulty=1)",
+            f"  Block 0 root : {b0.header.merkle_root}",
+            f"  Block 0 hash : {b0.block_hash} (nonce={b0.header.nonce})",
+            f"  Block 1 hash : {b1.block_hash} (nonce={b1.header.nonce})",
+            f"  SPV check    : {'PASS' if spv_ok else 'FAIL'}",
+        ]
+        return {"step": "1", "ok": spv_ok, "output": "\n".join(lines)}
+
+    if step == "2":
+        tree = MerkleTree(tx_snapshot)
+        idx = min(2, len(tx_snapshot) - 1)
+        ascii_tree = render_merkle_tree(tree, highlight_index=idx)
+        return {"step": "2", "ok": True, "output": f"[2] ASCII Merkle Tree & SPV Path\n\n{ascii_tree}"}
+
+    if step == "3":
+        chain = Blockchain(difficulty=1)
+        b0 = chain.add_block(tx_snapshot, timestamp=DEMO_TIMESTAMP)
+        orig_root = b0.header.merkle_root
+        tampered = [
+            Transaction(tx_snapshot[0].tx_id, tx_snapshot[0].sender, tx_snapshot[0].recipient, tx_snapshot[0].amount + 1, tx_snapshot[0].timestamp),
+            *tx_snapshot[1:],
+        ]
+        tampered_root = MerkleTree(tampered).root
+        detected = orig_root != tampered_root
+        lines = [
+            "[3] Live Tampering Attack (+1 Amount)",
+            f"  Target tx     : {tx_snapshot[0].tx_id} ({tx_snapshot[0].amount} -> {tx_snapshot[0].amount + 1})",
+            f"  Original root : {orig_root}",
+            f"  Tampered root : {tampered_root}",
+            f"  Detection     : {'CAUGHT (Root diverged)' if detected else 'MISSED'}",
+        ]
+        return {"step": "3", "ok": detected, "output": "\n".join(lines)}
+
+    if step == "4":
+        demos = run_all_security_demos()
+        ok = all(d.hardened_blocked for d in demos)
+        lines = ["[4] Core Cryptographic Security Demos"]
+        for d in demos:
+            lines.append(f"  [{'BLOCKED' if d.hardened_blocked else 'OPEN'}] {d.name}: {d.summary}")
+        return {"step": "4", "ok": ok, "output": "\n".join(lines)}
+
+    if step == "5":
+        sizes = (16, 64, 256, 1024, 4096)
+        lines = ["[5] O(log n) Scaling Benchmarks (16 -> 4,096)"]
+        for n in sizes:
+            leaves = [Transaction(f"t-{i}", "a", "b", i + 1, timestamp=DEMO_TIMESTAMP).compute_hash() for i in range(n)]
+            t0 = time.perf_counter()
+            tree = MerkleTree.from_leaf_hashes(leaves)
+            build_ms = (time.perf_counter() - t0) * 1000.0
+            proof = tree.get_proof(n // 2)
+            lines.append(f"  n={n:<4} depth={tree.depth:<2} steps={len(proof.steps):<2} build={build_ms:>6.2f}ms root={tree.root[:16]}...")
+        return {"step": "5", "ok": True, "output": "\n".join(lines)}
+
+    if step == "6":
+        chain = Blockchain(difficulty=1)
+        chain.add_block(tx_snapshot, timestamp=DEMO_TIMESTAMP)
+        demos = run_all_security_demos()
+        html_doc = generate_html_report(chain, demos, [])
+        out_path = export_html_report(html_doc, "audit_report.html", base_dir=DEFAULT_DATA_DIR)
+        return {"step": "6", "ok": True, "output": f"[6] HTML Security Audit Report Generated\n  Saved: {out_path} ({len(html_doc)} bytes)"}
+
+    if step == "7":
+        buf = io.StringIO()
+        loader = unittest.TestLoader()
+        suite = loader.discover("tests")
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            result = unittest.TextTestRunner(verbosity=1).run(suite)
+        summary = f"[7] Automated Unit Test Suite\n  Ran {result.testsRun} tests | Failures: {len(result.failures)} | Errors: {len(result.errors)}"
+        return {"step": "7", "ok": result.wasSuccessful(), "output": summary}
+
+    if step == "8":
+        checks = run_extended_security_checks()
+        rebuild = run_full_rebuild_demo(difficulty_levels=(1, 2, 3), repeats=10)
+        lines = [f"[8] Extended Security Checks ({len(checks)} cases)"]
+        for c in checks:
+            lines.append(f"  [{'PASS' if c['blocked'] else 'FAIL'}] {c['name']}: {c['detail']}")
+        lines.extend([
+            "",
+            "Full-Rebuild Attack Demo (real Block.mine() + external anchor)",
+            f"  Naive PoW audit   : {'PASS (BYPASSED)' if rebuild['naive_audit_passed'] else 'FAIL'}",
+            f"  Disk reload audit : {'PASS (BYPASSED WITHOUT ANCHOR)' if rebuild['disk_audit_passed'] else 'FAIL'}",
+            f"  External anchor   : {'FAIL (ANCHOR CAUGHT)' if rebuild['anchor_caught'] else 'PASS (MISSED)'}",
+            f"  Cascade re-mined  : {rebuild['cascade_remined']}",
+        ])
+        for row in rebuild["cost_scaling"]:
+            lines.append(
+                f"  diff={row['difficulty']} attempts={row['attempts']} "
+                f"median={row['median_ms']:.2f}ms (+/-{row['stdev_ms']:.2f}ms)"
+            )
+        ok = all(c["blocked"] for c in checks) and rebuild["anchor_caught"]
+        return {"step": "8", "ok": ok, "output": "\n".join(lines)}
+
+    raise _BadRequestError(f"Unsupported step: {step!r}")
+
+
 HTML_PAGE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Merkle Tree &amp; SPV Security Console</title>
+  <title>Merkle Tree &amp; SPV Verifier Workbench</title>
   <style>
     :root {
-      --bg: #0b1120; --panel: #111827; --panel2: #0f172a; --border: #1f2937;
-      --text: #e5e7eb; --muted: #94a3b8; --accent: #38bdf8;
-      --ok: #22c55e; --bad: #ef4444; --warn: #f59e0b;
+      --bg: #070d19; --panel: #0f172a; --panel2: #111c33; --border: #1e293b;
+      --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --accent2: #0284c7;
+      --ok: #22c55e; --bad: #ef4444; --warn: #eab308;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); }
-    .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 18px 48px; }
-    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 16px; }
-    h1 { margin: 0; font-size: 1.45rem; }
-    .sub { color: var(--muted); font-size: 0.88rem; margin-top: 4px; }
-    .pill { display: inline-block; padding: 5px 12px; border-radius: 999px; font-weight: 700; font-size: 0.8rem; }
-    .pill.ok { background: rgba(34,197,94,0.16); color: #86efac; border: 1px solid rgba(34,197,94,0.45); }
-    .pill.bad { background: rgba(239,68,68,0.16); color: #fca5a5; border: 1px solid rgba(239,68,68,0.45); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-bottom: 18px; }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
-    .card h2 { margin: 0 0 12px; font-size: 1.05rem; color: #f8fafc; }
-    label { display: block; font-size: 0.82rem; color: var(--muted); margin: 8px 0 4px; }
-    input, textarea { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid #334155; border-radius: 8px; padding: 9px 10px; font-size: 0.92rem; }
-    input:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; background: radial-gradient(circle at top right, #102040 0%, var(--bg) 52%); color: var(--text); }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 56px; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; padding: 18px 20px; border-radius: 14px; background: rgba(15,23,42,0.92); border: 1px solid var(--border); margin-bottom: 16px; }
+    .brand-tag { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--accent); font-weight: 700; }
+    h1 { margin: 4px 0 0; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; }
+    .sub { color: var(--muted); font-size: 0.86rem; margin-top: 4px; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 13px; border-radius: 999px; font-weight: 700; font-size: 0.78rem; letter-spacing: 0.04em; }
+    .pill.ok { background: rgba(34,197,94,0.14); color: #86efac; border: 1px solid rgba(34,197,94,0.45); }
+    .pill.bad { background: rgba(239,68,68,0.16); color: #fca5a5; border: 1px solid rgba(239,68,68,0.5); }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+    .kpi-label { font-size: 0.74rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+    .kpi-val { font-size: 1.15rem; font-weight: 700; margin-top: 4px; color: #f8fafc; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 18px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; box-shadow: 0 10px 28px rgba(0,0,0,0.22); }
+    .card h2 { margin: 0 0 12px; font-size: 1.04rem; color: #f8fafc; display: flex; align-items: center; justify-content: space-between; }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin: 9px 0 4px; }
+    input { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid #2b3a55; border-radius: 9px; padding: 9px 11px; font-size: 0.9rem; }
+    input:focus { outline: none; border-color: var(--accent); }
     .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-    button { background: #0284c7; color: #fff; border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 600; cursor: pointer; font-size: 0.88rem; }
+    .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 13px; }
+    button { background: var(--accent2); color: #fff; border: 0; border-radius: 9px; padding: 9px 14px; font-weight: 600; cursor: pointer; font-size: 0.86rem; transition: background 0.15s ease; }
     button:hover { background: #0369a1; }
-    button.sec { background: #1e293b; border: 1px solid #334155; }
-    button.sec:hover { background: #334155; }
+    button.sec { background: #172238; border: 1px solid #2b3a55; color: #e2e8f0; }
+    button.sec:hover { background: #223250; }
     button.good { background: #15803d; }
     button.good:hover { background: #166534; }
     button.warn { background: #b45309; }
     button.warn:hover { background: #92400e; }
     button.sm { padding: 5px 9px; font-size: 0.78rem; }
-    .kv { font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; word-break: break-all; background: var(--panel2); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); margin-top: 6px; }
-    .msg { margin-top: 10px; font-size: 0.85rem; min-height: 1.2em; color: #7dd3fc; }
+    .steps-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 9px; margin-bottom: 12px; }
+    .step-btn { text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--panel2); border: 1px solid #263552; border-radius: 10px; }
+    .step-btn:hover { border-color: var(--accent); background: #182744; }
+    .step-num { font-size: 0.74rem; color: var(--accent); font-weight: 700; text-transform: uppercase; }
+    .step-title { font-size: 0.85rem; color: #f1f5f9; font-weight: 600; }
+    .kv { font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; word-break: break-all; background: var(--panel2); padding: 9px 11px; border-radius: 9px; border: 1px solid var(--border); margin-top: 6px; }
+    .msg { margin-top: 10px; font-size: 0.84rem; min-height: 1.2em; color: #7dd3fc; }
     .msg.err { color: #fca5a5; }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.88rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.87rem; }
     th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
-    code { font-family: ui-monospace, Consolas, monospace; color: #bae6fd; font-size: 0.82rem; }
-    pre { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow: auto; max-height: 260px; font-size: 0.8rem; color: #cbd5e1; }
-    .chk { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 0.84rem; color: var(--muted); }
+    th { color: var(--muted); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    code { font-family: ui-monospace, Consolas, monospace; color: #bae6fd; font-size: 0.8rem; }
+    pre { background: #060b14; border: 1px solid var(--border); border-radius: 10px; padding: 13px; overflow: auto; max-height: 300px; font-size: 0.8rem; line-height: 1.45; color: #cbd5e1; margin: 0; }
+    .chk { display: flex; align-items: center; gap: 8px; margin-top: 9px; font-size: 0.83rem; color: var(--muted); }
     .chk input { width: auto; }
   </style>
 </head>
@@ -105,14 +233,22 @@ HTML_PAGE = r"""<!DOCTYPE html>
   <div class="wrap">
     <header>
       <div>
+        <div class="brand-tag">Cryptographic Integrity &amp; SPV Workbench</div>
         <h1>Merkle Tree &amp; SPV Security Console</h1>
-        <div class="sub">Localhost 127.0.0.1 &middot; Zero-Dependency SHA-256 (0x00 / 0x01 / 0x02) &middot; Live PDF Audit Generator</div>
+        <div class="sub">127.0.0.1:8080 &middot; Zero-Dependency SHA-256 (0x00 / 0x01 / 0x02) &middot; Live Ledger &amp; PDF Audit Export</div>
       </div>
       <div style="display:flex; align-items:center; gap:10px;">
         <span id="statusPill" class="pill ok">INTACT</span>
         <button class="good" id="topPdfBtn" type="button">Download Audit PDF</button>
       </div>
     </header>
+
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-label">Ledger Entries</div><div class="kpi-val" id="kpiCount">4</div></div>
+      <div class="kpi"><div class="kpi-label">Merkle Depth</div><div class="kpi-val" id="kpiDepth">2</div></div>
+      <div class="kpi"><div class="kpi-label">Protocol</div><div class="kpi-val">v1.0 (SHA-256)</div></div>
+      <div class="kpi"><div class="kpi-label">Security Controls</div><div class="kpi-val">0x00 / 0x01 / 0x02</div></div>
+    </div>
 
     <div class="grid">
       <section class="card">
@@ -148,7 +284,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       </section>
 
       <section class="card">
-        <h2>2. PDF Audit Report Settings</h2>
+        <h2>2. PDF Audit Report Export</h2>
         <label for="repTitle">Report Title</label>
         <input id="repTitle" value="Merkle Tree & SPV Audit Report" maxlength="100" />
         <label for="repAuditor">Auditor / Student Name</label>
@@ -178,7 +314,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       </table>
     </section>
 
-    <section class="card">
+    <section class="card" style="margin-bottom:18px;">
       <h2>4. SPV Proof Bundle &amp; Verifier</h2>
       <div class="btns" style="margin-top:0; margin-bottom:10px;">
         <button type="button" class="sec" id="verifyBtn">Verify Shown Bundle</button>
@@ -186,9 +322,27 @@ HTML_PAGE = r"""<!DOCTYPE html>
       </div>
       <pre id="bundleBox">Click "SPV Proof" on any transaction above to inspect its portable audit bundle.</pre>
     </section>
+
+    <section class="card">
+      <h2>5. Security &amp; Audit Suite [1-8]</h2>
+      <div class="steps-grid" id="stepsGrid"></div>
+      <div id="stepMsg" class="msg" style="margin-bottom:8px;">Select any step [1-8] to run live verification or attack simulation.</div>
+      <pre id="stepOutput">Suite output will appear here.</pre>
+    </section>
   </div>
 
   <script>
+    const MENU_STEPS = [
+      ["1", "Mine 2-Block Demo & Verify SPV"],
+      ["2", "Visualize Merkle Tree (ASCII)"],
+      ["3", "Live Tampering Attack (+1)"],
+      ["4", "Core Security Demos"],
+      ["5", "O(log n) Scaling (16 -> 4,096)"],
+      ["6", "Generate HTML Audit Report"],
+      ["7", "Run Unit Test Suite"],
+      ["8", "Extended Checks & Full-Rebuild"]
+    ];
+
     let latestBundle = null;
 
     function setMsg(id, text, isErr) {
@@ -197,10 +351,41 @@ HTML_PAGE = r"""<!DOCTYPE html>
       el.className = isErr ? "msg err" : "msg";
     }
 
+    function renderStepButtons() {
+      const grid = document.getElementById("stepsGrid");
+      grid.textContent = "";
+      MENU_STEPS.forEach(([key, label]) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "step-btn";
+        const num = document.createElement("span");
+        num.className = "step-num";
+        num.textContent = "Step [" + key + "]";
+        const title = document.createElement("span");
+        title.className = "step-title";
+        title.textContent = label;
+        btn.appendChild(num);
+        btn.appendChild(title);
+        btn.addEventListener("click", () => runSuiteStep(key, label));
+        grid.appendChild(btn);
+      });
+    }
+
+    async function runSuiteStep(step, label) {
+      setMsg("stepMsg", "Running [" + step + "] " + label + "...", false);
+      const res = await fetch("/api/suite?step=" + encodeURIComponent(step));
+      const data = await res.json();
+      document.getElementById("stepOutput").textContent = data.output || JSON.stringify(data, null, 2);
+      setMsg("stepMsg", data.ok ? "Step [" + step + "] completed: PASS" : "Step [" + step + "] completed: CHECK/ALERT", !data.ok);
+    }
+
     async function loadState() {
       const res = await fetch("/api/state");
       const data = await res.json();
-      document.getElementById("txCount").textContent = String(data.transactions.length);
+      const count = data.transactions.length;
+      document.getElementById("txCount").textContent = String(count);
+      document.getElementById("kpiCount").textContent = String(count);
+      document.getElementById("kpiDepth").textContent = String(data.depth ?? 0);
       document.getElementById("rootBox").textContent = data.root;
       document.getElementById("baseBox").textContent = data.baseline_root;
 
@@ -215,15 +400,14 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
       const txIdInput = document.getElementById("txId");
       if (!txIdInput.value) {
-        txIdInput.value = "tx-" + data.transactions.length;
+        txIdInput.value = "tx-" + count;
       }
 
       const tbody = document.getElementById("txBody");
       tbody.textContent = "";
       data.transactions.forEach((t, idx) => {
         const tr = document.createElement("tr");
-        const cols = [String(idx), t.tx_id, t.sender, t.recipient, String(t.amount)];
-        cols.forEach((val) => {
+        [String(idx), t.tx_id, t.sender, t.recipient, String(t.amount)].forEach((val) => {
           const td = document.createElement("td");
           td.textContent = val;
           tr.appendChild(td);
@@ -363,6 +547,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     document.getElementById("pdfBtn").addEventListener("click", downloadPdf);
     document.getElementById("topPdfBtn").addEventListener("click", downloadPdf);
 
+    renderStepButtons();
     loadState();
   </script>
 </body>
@@ -472,12 +657,15 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                 tx_snapshot = list(LEDGER)
                 baseline = BASELINE_ROOT
             tree = MerkleTree(tx_snapshot)
+            depth = max(1, math.ceil(math.log2(len(tx_snapshot)))) if tx_snapshot else 0
             self._send_json(
                 {
                     "version": PROTOCOL_VERSION,
                     "root": tree.root,
                     "baseline_root": baseline,
+                    "depth": depth,
                     "tampered": tree.root != baseline,
+                    "menu_items": [{"key": k, "label": lbl} for k, lbl in MENU_ITEMS if k != "0"],
                     "transactions": [
                         {
                             "tx_id": t.tx_id,
@@ -490,6 +678,17 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                     ],
                 }
             )
+            return
+
+        if parsed.path == "/api/suite":
+            step = qs.get("step", [""])[0].strip()
+            try:
+                with _LOCK:
+                    tx_snapshot = list(LEDGER)
+                result = _run_suite_step(step, tx_snapshot)
+                self._send_json(result)
+            except _BadRequestError as exc:
+                self._send_json({"error": str(exc)}, 400)
             return
 
         if parsed.path == "/api/proof":
