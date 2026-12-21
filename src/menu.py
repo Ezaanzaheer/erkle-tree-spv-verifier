@@ -25,7 +25,7 @@ MENU_ITEMS: tuple[tuple[str, str], ...] = (
 
 _DISPATCH_ARGS: dict[str, tuple[str, ...]] = {
     "1": ("demo",),
-    "2": ("demo", "--visualize"),
+    "2": ("visualize",),
     "3": ("tamper-demo",),
     "4": ("demos",),
     "5": ("benchmark", "--csv", "sample_benchmark.csv"),
