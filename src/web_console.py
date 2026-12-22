@@ -235,7 +235,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <div>
         <div class="brand-tag">Cryptographic Integrity &amp; SPV Workbench</div>
         <h1>Merkle Tree &amp; SPV Security Console</h1>
-        <div class="sub">127.0.0.1:8080 &middot; Zero-Dependency SHA-256 (0x00 / 0x01 / 0x02) &middot; Live Ledger (4 entries, depth 2) (4 entries, depth 2) &amp; PDF Audit Export</div>
+        <div class="sub">127.0.0.1:8080 &middot; Zero-Dependency SHA-256 (0x00 / 0x01 / 0x02) &middot; Live Ledger (4 entries, depth 2) &amp; PDF Audit Export</div>
       </div>
       <div style="display:flex; align-items:center; gap:10px;">
         <span id="statusPill" class="pill ok">INTACT</span>
@@ -294,14 +294,14 @@ HTML_PAGE = r"""<!DOCTYPE html>
         <label class="chk"><input type="checkbox" id="incChecks" checked /> Include 5 extended security checks in PDF</label>
         <label class="chk"><input type="checkbox" id="saveCopy" checked /> Also save copy to data/audit_report.pdf</label>
         <div class="btns">
-          <button type="button" class="good" id="pdfBtn">Generate &amp; Download PDF</button>
+          <button type="button" class="good" id="pdfBtn">Download Audit PDF</button>
         </div>
         <div id="pdfMsg" class="msg"></div>
       </section>
     </div>
 
     <section class="card" style="margin-bottom:18px;">
-      <h2>3. Live Ledger (4 entries, depth 2) (4 entries, depth 2) &amp; Merkle Root</h2>
+      <h2>3. Live Ledger (4 entries, depth 2) &amp; Merkle Root</h2>
       <div>Current Root (<span id="txCount">0</span> entries):</div>
       <div id="rootBox" class="kv">-</div>
       <div style="margin-top:8px;">Pinned Baseline Root:</div>
