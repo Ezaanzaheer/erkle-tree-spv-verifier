@@ -45,6 +45,8 @@ def render_menu() -> str:
     for key, label in MENU_ITEMS:
         lines.append(f"  [{key}] {label}")
     lines.append("-" * width)
+    lines.append("Tip: For the live web console, run: py main.py web")
+    lines.append("Note: odd->dup means the trailing odd node is paired with itself.")
     return "\n".join(lines)
 
 
@@ -83,7 +85,15 @@ def run_interactive_menu(
     while True:
         print()
         print(render_menu())
-        choice = input_fn("Select option [0-9]: ").strip()
+        raw_choice = input_fn("Select option [0-9]: ").strip()
+        if not raw_choice.isdigit():
+            print("Invalid selection. Enter a number from 0 to 9.")
+            continue
+        option = int(raw_choice)
+        if not (0 <= option <= 9):
+            print("Invalid selection. Enter a number from 0 to 9.")
+            continue
+        choice = str(option)
         if choice == "0":
             print("Goodbye.")
             return 0
