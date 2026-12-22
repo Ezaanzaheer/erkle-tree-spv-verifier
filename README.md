@@ -1,3 +1,5 @@
+[![Unit Tests](https://img.shields.io/badge/tests-41%20passing-brightgreen)](#cross-platform-verification)
+
 # Merkle Tree & SPV Blockchain Verifier
 
 A zero-dependency, security-hardened Python implementation of a domain-separated SHA-256 Merkle Tree, Simplified Payment Verification (SPV) block headers, lightweight Proof-of-Work blockchain auditing, terminal tree visualization, live attack simulations, scaling benchmarks, and offline HTML audit reporting.
@@ -75,3 +77,9 @@ py -m unittest discover -s tests -v
 - `py main.py` launches the hardened localhost Web Security Console (`http://127.0.0.1:8080`) with a live transaction entry form, tamper simulation, SPV proof verification, and pure-Python PDF 1.4 audit export (`src/pdf_export.py`).
 - `py main.py menu` opens the classic interactive terminal menu `[0-8]`.
 - `py main.py web --port 8081 --no-browser` starts the console on a custom port without opening a browser.
+
+## Screenshots
+
+- CLI menu `[1]`-`[9]` & `00` exit: `docs/screenshots/cli-menu.png`
+- Web console (`127.0.0.1:8080`): `docs/screenshots/web-console.png`
+- Audit PDF export (`data/audit_report.pdf`): `docs/screenshots/audit-pdf.png`

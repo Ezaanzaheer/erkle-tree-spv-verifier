@@ -12,7 +12,7 @@ from src.transaction import Transaction
 
 MENU_ITEMS: tuple[tuple[str, str], ...] = (
     ("1", "Mine 2-Block Demo Chain & Verify SPV Proof"),
-    ("2", "Visualize Merkle Tree & SPV Path (ASCII)"),
+    ("2", "Visualize Merkle Tree & SPV Path (Demo chain, ASCII)"),
     ("3", "Run Live Tampering Attack (+1 Amount)"),
     ("4", "Run Core Cryptographic Security Demos"),
     ("5", "Run O(log n) Scaling Benchmarks (16 -> 4,096)"),
@@ -46,7 +46,7 @@ def render_menu() -> str:
         lines.append(f"  [{key}] {label}")
     lines.append("-" * width)
     lines.append("Tip: For the live web console, run: py main.py web")
-    lines.append("Note: odd->dup means the trailing odd node is paired with itself.")
+    lines.append("Note: odd->dup means the trailing odd node is paired with itself. Demo chain != Live web ledger.")
     return "\n".join(lines)
 
 

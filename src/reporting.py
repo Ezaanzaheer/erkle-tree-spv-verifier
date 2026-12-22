@@ -192,7 +192,8 @@ def generate_html_report(
     <h2>3. O(log n) SPV Scaling Benchmarks</h2>
     <table>
       <thead>
-        <tr><th>Leaves</th><th>Depth</th><th>Build</th><th>Verify</th><th>Proof Size</th><th>Full Leaves</th><th>Bandwidth Saved</th></tr>
+        <p class="meta">Note: Microsecond timings fluctuate due to OS scheduling; compare trends across repeated runs (median &amp; stdev).</p>
+      <tr><th>Leaves</th><th>Depth</th><th>Build</th><th>Verify</th><th>Proof Size</th><th>Full Leaves</th><th>Bandwidth Saved</th></tr>
       </thead>
       <tbody>{''.join(bench_rows_html)}</tbody>
     </table>
