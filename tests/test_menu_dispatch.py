@@ -27,7 +27,7 @@ class TestMenuDispatchAlignment(unittest.TestCase):
         self.assertIn("PDF generated:", out)
 
     def test_zero_padded_and_invalid_inputs(self) -> None:
-        inputs = iter(["00", "abc", "", "0"])
+        inputs = iter(["abc", "", "00"])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = run_interactive_menu(
@@ -38,7 +38,7 @@ class TestMenuDispatchAlignment(unittest.TestCase):
         out = buf.getvalue()
         self.assertEqual(rc, 0)
         self.assertIn("Goodbye.", out)
-        self.assertGreaterEqual(out.count("Invalid selection"), 2)
+        self.assertEqual(out.count("Invalid selection. Enter a number from 0 to 9."), 2)
 
     def test_menu_renders_web_tip_and_odd_dup_note(self) -> None:
         rendered = render_menu()
